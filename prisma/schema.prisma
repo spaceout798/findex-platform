@@ -1,0 +1,338 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  VISITOR
+  USER
+  SHOP
+  MODERATOR
+  ADMIN
+  FINANCE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  PENDING_PAYMENT
+  CANCELLED
+}
+
+enum PaymentMethod {
+  ONLINE
+  INSTAPAY
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESSFUL
+  FAILED
+  REFUNDED
+  UNDER_REVIEW
+  EXPIRED
+}
+
+enum ReportType {
+  LOST
+  STOLEN
+  FOUND
+  SUSPICIOUS
+  VALUABLE
+}
+
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  PUBLISHED
+  FLAGGED
+  POTENTIAL_MATCH
+  IN_VERIFICATION
+  RESOLVED
+  CLOSED
+  REMOVED
+}
+
+enum ClaimStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ADDITIONAL_EVIDENCE
+  VALIDATED
+  REJECTED
+  DISPUTED
+  CLOSED
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  passwordHash   String
+  name           String?
+  phone          String?
+  role           Role      @default(USER)
+  emailVerified  DateTime?
+  image          String?
+  identityVerifications IdentityVerification[]
+  shop           JewelryShop?
+  reports        Report[]     @relation("ReportAuthor")
+  claims         Claim[]
+  payments       Payment[]
+  notifications  Notification[]
+  aiRequests    AIRequest[]
+  moderationActions ModerationAction[]
+  auditLogs      AuditLog[]   @relation("AdminActions")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model IdentityVerification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  idType    String
+  idNumber  String
+  idFront   String
+  idBack    String?
+  selfie    String?
+  status    String    @default("pending")
+  verifiedAt DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model JewelryShop {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  user              User      @relation(fields: [userId], references: [id])
+  shopName          String
+  businessLicense   String?
+  address           String?
+  governorate       String?
+  area              String?
+  phone             String?
+  verified          Boolean   @default(false)
+  badgeActive       Boolean   @default(false)
+  certificateUrl    String?
+  subscription      Subscription?
+  shopReports       Report[]     @relation("ShopReporter")
+  potentialMatches  Claim[]
+  certificate       Certificate?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+}
+
+model SubscriptionPlan {
+  id            String    @id @default(cuid())
+  name          String
+  durationDays  Int
+  priceEGP      Float
+  features      Json
+  active        Boolean   @default(true)
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id         String           @id @default(cuid())
+  shopId     String           @unique
+  shop       JewelryShop      @relation(fields: [shopId], references: [id])
+  planId     String
+  plan       SubscriptionPlan @relation(fields: [planId], references: [id])
+  startDate  DateTime         @default(now())
+  endDate    DateTime
+  status     SubscriptionStatus @default(ACTIVE)
+  paymentId  String?          @unique
+  payment    Payment?         @relation(fields: [paymentId], references: [id])
+  createdAt  DateTime         @default(now())
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  userId        String?
+  user          User?         @relation(fields: [userId], references: [id])
+  amount        Float
+  currency      String        @default("EGP")
+  method        PaymentMethod
+  status        PaymentStatus @default(PENDING)
+  proofUrl      String?
+  purpose       String        // "subscription", "boost", "ai"
+  reference     String?
+  subscription  Subscription?
+  boostOrder    BoostOrder?
+  aiRequests    AIRequest[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model Report {
+  id            String        @id @default(cuid())
+  type          ReportType
+  authorId      String
+  author        User          @relation("ReportAuthor", fields: [authorId], references: [id])
+  shopId        String?
+  shop          JewelryShop?  @relation("ShopReporter", fields: [shopId], references: [id])
+  title         String
+  description   String
+  location      String?
+  governorate   String?
+  area          String?
+  contactPref   String?
+  privacy       String        @default("public")
+  status        ReportStatus  @default(DRAFT)
+  items         ReportItem[]
+  media         ReportMedia[]
+  evidences     Evidence[]
+  claims        Claim[]
+  boostOrder    BoostOrder?
+  aiRequests    AIRequest[]
+  moderation    ModerationAction[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model ReportItem {
+  id             String    @id @default(cuid())
+  reportId       String
+  report         Report    @relation(fields: [reportId], references: [id])
+  itemType       String
+  metalType      String?
+  approxWeight   Float?
+  color          String?
+  stones         String?
+  engravings     String?
+  serialNumber   String?
+  hallmark       String?
+  brand          String?
+  purchaseDate   DateTime?
+  purchaseShop   String?
+  invoiceUrl     String?
+  oldImageUrl    String?
+  createdAt      DateTime  @default(now())
+}
+
+model ReportMedia {
+  id        String   @id @default(cuid())
+  reportId  String
+  report    Report   @relation(fields: [reportId], references: [id])
+  url       String
+  type      String   // photo, video
+}
+
+model Evidence {
+  id          String   @id @default(cuid())
+  reportId    String
+  report      Report   @relation(fields: [reportId], references: [id])
+  type        String   // invoice, old_photo, shop_confirmation, ownership_note
+  url         String
+  description String?
+}
+
+model Claim {
+  id            String        @id @default(cuid())
+  reportId      String
+  report        Report        @relation(fields: [reportId], references: [id])
+  claimantId    String
+  claimant      User          @relation(fields: [claimantId], references: [id])
+  status        ClaimStatus   @default(SUBMITTED)
+  evidences     ClaimEvidence[]
+  shopMatchId   String?
+  shopMatch     JewelryShop?  @relation(fields: [shopMatchId], references: [id])
+  moderatorNote String?
+  resolvedAt    DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model ClaimEvidence {
+  id        String  @id @default(cuid())
+  claimId   String
+  claim     Claim   @relation(fields: [claimId], references: [id])
+  url       String
+  type      String
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  type      String
+  read      Boolean   @default(false)
+  link      String?
+  createdAt DateTime  @default(now())
+}
+
+model BoostPackage {
+  id          String  @id @default(cuid())
+  days        Int     @unique
+  priceEGP    Float
+  description String?
+  active      Boolean @default(true)
+  orders      BoostOrder[]
+}
+
+model BoostOrder {
+  id          String        @id @default(cuid())
+  reportId    String        @unique
+  report      Report        @relation(fields: [reportId], references: [id])
+  packageId   String
+  package     BoostPackage  @relation(fields: [packageId], references: [id])
+  paymentId   String?       @unique
+  payment     Payment?      @relation(fields: [paymentId], references: [id])
+  startDate   DateTime      @default(now())
+  endDate     DateTime
+  active      Boolean       @default(true)
+}
+
+model AIRequest {
+  id          String    @id @default(cuid())
+  reportId    String?
+  report      Report?   @relation(fields: [reportId], references: [id])
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  type        String    // reconstruct, enhance, generate_description
+  inputUrl    String?
+  prompt      String?
+  result      Json?
+  paymentId   String?
+  payment     Payment?  @relation(fields: [paymentId], references: [id])
+  createdAt   DateTime  @default(now())
+}
+
+model ModerationAction {
+  id          String    @id @default(cuid())
+  reportId    String
+  report      Report    @relation(fields: [reportId], references: [id])
+  moderatorId String
+  moderator   User      @relation(fields: [moderatorId], references: [id])
+  action      String
+  note        String?
+  createdAt   DateTime  @default(now())
+}
+
+model AuditLog {
+  id        String  @id @default(cuid())
+  adminId   String
+  admin     User    @relation("AdminActions", fields: [adminId], references: [id])
+  action    String
+  details   Json?
+  createdAt DateTime @default(now())
+}
+
+model Category {
+  id    String @id @default(cuid())
+  name  String @unique
+  icon  String?
+}
+
+model Certificate {
+  id       String     @id @default(cuid())
+  shopId   String     @unique
+  shop     JewelryShop @relation(fields: [shopId], references: [id])
+  url      String
+  issuedAt DateTime   @default(now())
+}
